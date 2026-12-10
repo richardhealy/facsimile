@@ -22,7 +22,7 @@ facsimile/
   ingest/
     rasterize.py   # PDF → PIL Images (pypdfium2)
     embed.py       # Embedder protocol + StubEmbedder / ColPali / ColQwen wrappers
-    pipeline.py    # ingest_pdf, ingest_and_store — single-call PDF → store
+    pipeline.py    # embed_pages, store_records; ingest_pdf, ingest_and_store for a PDF file
   index/
     store.py       # Qdrant multivector collection: PageRecord, upsert, query
   retrieve/
@@ -48,31 +48,37 @@ facsimile/
 ```mermaid
 flowchart LR
     PDF[PDF file] --> Raster["rasterize_bytes()\n(pypdfium2 @ 150 DPI)"]
-    Raster --> PNGs["page PNGs\n(saved to DATA_DIR)"]
-    Raster --> Embed["Embedder.embed_images()\n(ColPali / StubEmbedder)"]
+    Raster --> Embed["embed_pages()\nEmbedder.embed_images()"]
     Embed --> Patches["per-page patch vectors\n(n_patches × 128)"]
-    Patches --> Qdrant["Qdrant upsert_pages()\n(multivector / MaxSim)"]
+    Patches --> Qdrant["store_records()\nupsert, then delete other pages"]
+    Qdrant --> PNGs["page PNGs written to DATA_DIR\n(only after the index succeeds)"]
 ```
 
-1. `POST /ingest` receives raw PDF bytes.
+1. `POST /ingest` receives raw PDF bytes. A filename whose stem is only dots
+   (`...pdf` gives `..`) is refused with a 422, since it would name `DATA_DIR`
+   or its parent.
 2. `rasterize_bytes()` decodes the PDF via `pypdfium2` at 150 DPI and returns a
-   `list[PIL.Image]`, one per page.
-3. Page PNGs are written to `{DATA_DIR}/{doc_id}/page_NNNN.png` so they can be
-   served later by `GET /pages/{doc_id}/{page_num}`. A filename whose stem is
-   only dots (`...pdf` gives `..`) is refused with a 422, since it would name
-   `DATA_DIR` or its parent.
-4. `Embedder.embed_images()` turns each image into a matrix of patch-level
-   vectors `(n_patches, 128)`. The real implementation uses ColPali or ColQwen2;
-   `StubEmbedder` emits deterministic random vectors for tests.
-5. `upsert_pages()` stores each page as a Qdrant point whose `vector` field is
-   the full patch matrix. The point ID is a SHA-256 hash of `(doc_id, page_num)`,
-   so re-ingesting overwrites the same points. `delete_other_pages()` then
-   removes any other point stored for that `doc_id`, so a document that lost
-   pages does not keep them in the index.
-6. Back in `POST /ingest`, page PNGs numbered beyond the new last page are
-   deleted, so the images on disk match the index. This runs only after the
-   index update succeeds, so a failed re-ingest keeps the images of pages the
-   index still holds.
+   `list[PIL.Image]`, one per page. This is the only time the PDF is rendered:
+   the same images are embedded and later saved.
+3. `embed_pages()` (in `ingest/pipeline.py`) calls `Embedder.embed_images()`,
+   which turns each image into a matrix of patch-level vectors
+   `(n_patches, 128)`, and builds one `PageRecord` per page. The real
+   implementation uses ColPali or ColQwen2; `StubEmbedder` emits deterministic
+   random vectors for tests. The record's `doc_path` is the uploaded filename.
+4. `store_records()` calls `upsert_pages()`, which stores each page as a Qdrant
+   point whose `vector` field is the full patch matrix. The point ID is a
+   SHA-256 hash of `(doc_id, page_num)`, so re-ingesting overwrites the same
+   points. `delete_other_pages()` then removes any other point stored for that
+   `doc_id`, so a document that lost pages does not keep them in the index.
+5. Only now are the page PNGs written to `{DATA_DIR}/{doc_id}/page_NNNN.png`,
+   for `GET /pages/{doc_id}/{page_num}`, and any PNG numbered beyond the new
+   last page is deleted. Because nothing on disk changes before the index
+   update succeeds, a re-ingest that fails while embedding or indexing leaves
+   the old images in place, still matching the vectors the index holds.
+
+`ingest_and_store()` runs steps 2 to 4 for a PDF on disk (rendering it with
+`rasterize_pdf()`) and writes no images. It is the entry point for indexing a
+file from Python rather than through the API.
 
 ### Query flow
 

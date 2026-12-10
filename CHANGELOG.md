@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed: 2026-12-11 (ingest order)
+- `POST /ingest` now writes a document's page images only after its new version has been embedded and indexed. Before, it saved the images first, so a re-ingest that failed while embedding or indexing left `GET /pages` and `/ask` showing the new pages while the index still held the old vectors (a 1-page `report.pdf` re-ingested with a different page size kept serving the new 625 x 625 image after a 500). Now a failed re-ingest leaves the images on disk unchanged.
+- `POST /ingest` rasterizes the PDF once and embeds those same images, instead of rendering it a second time inside `ingest_and_store()` from a temporary copy.
+- New `embed_pages(images, embedder, doc_id, doc_path)` and `store_records(client, records, doc_id)` in `facsimile/ingest/pipeline.py`, exported from `facsimile.ingest`. `ingest_pdf()` and `ingest_and_store()` are built on them and behave as before.
+- `doc_path` for documents uploaded through the API is now the uploaded filename (`report.pdf`). Before, it was the path of the temporary file the endpoint had already deleted.
+- `docs/architecture.md`, `docs/api.md` and the README examples describe the new order and `doc_path`.
+- 9 new tests (5 API tests fail on the previous code, one existing test now patches `store_records`); 193 total.
+
 ### Fixed: 2026-11-09 (stale page images)
 - Re-ingesting a shorter document through `POST /ingest` now deletes its page images numbered beyond the new last page, so `GET /pages/{doc_id}/{n}` returns 404 for pages the document no longer has (a 3-page `report.pdf` re-ingested as 1 page kept serving pages 2 and 3). Other files in the document's folder, including PNGs not named `page_<number>.png`, are left alone, and the cleanup runs only after the index update succeeds, so a failed re-ingest keeps the images of the pages the index still holds.
 - `POST /ingest` refuses with 422 a filename whose stem is only dots. `Path("...pdf").stem` is `..`, so such an upload wrote its page images to the folder above `DATA_DIR` (and the new cleanup would have deleted files there); `..pdf` used `DATA_DIR` itself as the document folder.

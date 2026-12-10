@@ -22,11 +22,11 @@ from facsimile.ingest.embed import StubEmbedder
 # ---------------------------------------------------------------------------
 
 
-def _make_pdf(n_pages: int = 2) -> bytes:
-    """Return bytes of a minimal blank PDF with *n_pages* pages."""
+def _make_pdf(n_pages: int = 2, width: int = 612, height: int = 792) -> bytes:
+    """Return bytes of a minimal blank PDF with *n_pages* pages of the given size in points."""
     doc = pdfium.PdfDocument.new()
     for _ in range(n_pages):
-        doc.new_page(width=612, height=792)
+        doc.new_page(width=width, height=height)
     buf = io.BytesIO()
     doc.save(buf)
     return buf.getvalue()
@@ -167,8 +167,8 @@ def test_failed_reingest_keeps_the_pages_the_index_still_has(tmp_path):
     _ingest("doc.pdf", 3)
     with (
         patch(
-            "facsimile.api.main.ingest_and_store",
-            side_effect=RuntimeError("embed failed"),
+            "facsimile.api.main.store_records",
+            side_effect=RuntimeError("index failed"),
         ),
         pytest.raises(RuntimeError),
     ):
@@ -176,6 +176,69 @@ def test_failed_reingest_keeps_the_pages_the_index_still_has(tmp_path):
     # The index still holds pages 2 and 3, so their images must stay servable.
     assert (tmp_path / "doc" / "page_0003.png").exists()
     assert client.get("/pages/doc/3").status_code == 200
+
+
+def _page_size(path) -> tuple[int, int]:
+    with Image.open(path) as img:
+        return img.size
+
+
+class _FailingEmbedder(StubEmbedder):
+    def embed_images(self, images):
+        raise RuntimeError("embed failed")
+
+
+def test_reingest_that_fails_to_embed_keeps_the_old_page_images(tmp_path):
+    _ingest("doc.pdf", 1)
+    first = tmp_path / "doc" / "page_0001.png"
+    old_size = _page_size(first)
+    _state.embedder = _FailingEmbedder()
+    with pytest.raises(RuntimeError, match="embed failed"):
+        client.post(
+            "/ingest",
+            files={"file": ("doc.pdf", _make_pdf(1, width=300, height=300), "application/pdf")},
+        )
+    # The index still holds the old page 1, so its image must stay the old one.
+    assert _page_size(first) == old_size
+
+
+def test_reingest_that_fails_to_index_keeps_the_old_page_images(tmp_path):
+    _ingest("doc.pdf", 1)
+    first = tmp_path / "doc" / "page_0001.png"
+    old_size = _page_size(first)
+    with (
+        patch.object(_state.client, "upsert", side_effect=RuntimeError("index failed")),
+        pytest.raises(RuntimeError, match="index failed"),
+    ):
+        client.post(
+            "/ingest",
+            files={"file": ("doc.pdf", _make_pdf(1, width=300, height=300), "application/pdf")},
+        )
+    assert _page_size(first) == old_size
+
+
+def test_successful_reingest_replaces_the_page_images(tmp_path):
+    _ingest("doc.pdf", 1)
+    client.post(
+        "/ingest",
+        files={"file": ("doc.pdf", _make_pdf(1, width=300, height=300), "application/pdf")},
+    )
+    # 300 pt at 150 DPI is 625 px.
+    assert _page_size(tmp_path / "doc" / "page_0001.png") == (625, 625)
+
+
+def test_ingest_rasterizes_the_pdf_once():
+    pdf = _make_pdf(2)
+    with patch("pypdfium2.PdfDocument", wraps=pdfium.PdfDocument) as opened:
+        res = client.post("/ingest", files={"file": ("doc.pdf", pdf, "application/pdf")})
+    assert res.status_code == 200
+    assert opened.call_count == 1
+
+
+def test_ingest_stores_the_uploaded_filename_as_doc_path():
+    _ingest("annual_report.pdf", 1)
+    pages = client.post("/retrieve", json={"query": "anything"}).json()["pages"]
+    assert [p["doc_path"] for p in pages] == ["annual_report.pdf"]
 
 
 @pytest.mark.parametrize("name", ["...pdf", "..pdf", "...PDF"])
