@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pypdfium2 as pdfium
@@ -22,7 +23,8 @@ from facsimile.ingest.embed import (
     StubEmbedder,
     make_embedder,
 )
-from facsimile.ingest.pipeline import ingest_and_store, ingest_pdf
+from facsimile.ingest.pipeline import embed_pages, ingest_and_store, ingest_pdf, store_records
+from facsimile.ingest.rasterize import rasterize_pdf
 from facsimile.index.store import COLLECTION_NAME, ensure_collection, get_memory_client
 
 
@@ -214,6 +216,61 @@ class TestIngestPdf:
             assert len(records[0].vectors[0]) == COLPALI_DIM
         finally:
             path.unlink(missing_ok=True)
+
+
+# ---------------------------------------------------------------------------
+# embed_pages and store_records
+# ---------------------------------------------------------------------------
+
+class TestEmbedPages:
+    def test_one_record_per_image_with_one_based_numbers(self):
+        records = embed_pages(
+            [_blank_image(), _blank_image(), _blank_image()],
+            StubEmbedder(),
+            doc_id="report",
+            doc_path="report.pdf",
+        )
+        assert [(r.doc_id, r.page_num, r.doc_path) for r in records] == [
+            ("report", 1, "report.pdf"),
+            ("report", 2, "report.pdf"),
+            ("report", 3, "report.pdf"),
+        ]
+
+    def test_matches_ingest_pdf_for_the_same_pages(self):
+        path = _make_pdf_file(2)
+        try:
+            from_pdf = ingest_pdf(path, StubEmbedder(), doc_id="report")
+            from_images = embed_pages(
+                rasterize_pdf(path), StubEmbedder(), doc_id="report", doc_path=str(path)
+            )
+            assert from_images == from_pdf
+        finally:
+            path.unlink(missing_ok=True)
+
+
+class TestStoreRecords:
+    def _records(self, n_pages: int, doc_id: str = "report"):
+        return embed_pages(
+            [_blank_image()] * n_pages, StubEmbedder(), doc_id=doc_id, doc_path=f"{doc_id}.pdf"
+        )
+
+    def test_replaces_a_longer_version_of_the_document(self):
+        client = get_memory_client()
+        ensure_collection(client)
+        store_records(client, self._records(3), "report")
+        store_records(client, self._records(1), "report")
+        assert _stored_pages(client) == [("report", 1)]
+
+    def test_failed_upsert_deletes_nothing(self):
+        client = get_memory_client()
+        ensure_collection(client)
+        store_records(client, self._records(3), "report")
+        with (
+            patch.object(client, "upsert", side_effect=RuntimeError("index failed")),
+            pytest.raises(RuntimeError),
+        ):
+            store_records(client, self._records(1), "report")
+        assert _stored_pages(client) == [("report", 1), ("report", 2), ("report", 3)]
 
 
 # ---------------------------------------------------------------------------
