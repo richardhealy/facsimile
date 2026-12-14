@@ -38,7 +38,6 @@ from __future__ import annotations
 import logging
 import os
 import re
-import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -50,7 +49,7 @@ from qdrant_client import QdrantClient
 from facsimile.answer import synthesizer as _synthesizer
 from facsimile.index.store import ensure_collection, get_client, get_memory_client
 from facsimile.ingest.embed import Embedder, StubEmbedder, make_embedder
-from facsimile.ingest.pipeline import ingest_and_store
+from facsimile.ingest.pipeline import embed_pages, store_records
 from facsimile.ingest.rasterize import rasterize_bytes
 from facsimile.retrieve.retriever import Retriever
 from facsimile.viewer.app import viewer_html
@@ -241,10 +240,14 @@ def health() -> dict:
 async def ingest(file: UploadFile = File(...)) -> IngestResponse:
     """Upload a PDF; rasterize, embed, and index every page.
 
-    The page images are saved under ``{DATA_DIR}/{doc_id}/`` so they can be
-    served by ``GET /pages/{doc_id}/{page_num}`` and displayed in the viewer.
-    Re-ingesting a ``doc_id`` replaces its pages: once the new version is
-    indexed, page images numbered beyond its last page are deleted.
+    The PDF is rasterized once; the same images are embedded, indexed and
+    then saved under ``{DATA_DIR}/{doc_id}/`` so they can be served by
+    ``GET /pages/{doc_id}/{page_num}`` and displayed in the viewer.
+    Re-ingesting a ``doc_id`` replaces its pages.  Nothing on disk changes
+    until the new version is indexed, so a re-ingest that fails while
+    embedding or indexing leaves the old page images matching the old index.
+    After that, the new images are written and any numbered beyond the new
+    last page are deleted.
 
     Returns the ``doc_id`` (derived from the filename stem) and the number of
     pages indexed.
@@ -265,25 +268,17 @@ async def ingest(file: UploadFile = File(...)) -> IngestResponse:
         )
 
     pdf_bytes = await file.read()
+    page_images = rasterize_bytes(pdf_bytes)
 
+    records = embed_pages(page_images, _state.embedder, doc_id=doc_id, doc_path=filename)
+    store_records(_state.client, records, doc_id)
+
+    # Only once the index holds the new version: a failure above leaves the
+    # old images in place, still matching the vectors the index has.
     page_dir = _state.data_dir / doc_id
     page_dir.mkdir(parents=True, exist_ok=True)
-
-    page_images = rasterize_bytes(pdf_bytes)
     for i, img in enumerate(page_images):
         img.save(page_dir / f"page_{i + 1:04d}.png", format="PNG")
-
-    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
-        tmp.write(pdf_bytes)
-        tmp_path = Path(tmp.name)
-
-    try:
-        ingest_and_store(tmp_path, _state.embedder, _state.client, doc_id=doc_id)
-    finally:
-        tmp_path.unlink(missing_ok=True)
-
-    # Only after the index has dropped the extra pages, so a failed re-ingest
-    # never leaves indexed pages without their images.
     _remove_stale_page_images(page_dir, len(page_images))
 
     return IngestResponse(doc_id=doc_id, pages=len(page_images))

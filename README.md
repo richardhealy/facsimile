@@ -74,7 +74,7 @@ open http://localhost:8000/viewer
 // Request:
 { "query": "What was EBITDA?", "top_k": 5 }
 // Response:
-{ "pages": [{ "doc_id": "annual_report", "page_num": 7, "score": 0.821, "doc_path": "..." }] }
+{ "pages": [{ "doc_id": "annual_report", "page_num": 7, "score": 0.821, "doc_path": "annual_report.pdf" }] }
 ```
 
 ### POST /ask
@@ -87,7 +87,7 @@ open http://localhost:8000/viewer
   "answer": "Total revenue was $4.2B as shown in the income statement [Page 7].",
   "cited_pages": [7],
   "model": "claude-opus-4-8",
-  "retrieved_pages": [{ "doc_id": "annual_report", "page_num": 7, "score": 0.821, "doc_path": "..." }]
+  "retrieved_pages": [{ "doc_id": "annual_report", "page_num": 7, "score": 0.821, "doc_path": "annual_report.pdf" }]
 }
 ```
 
