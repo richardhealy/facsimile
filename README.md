@@ -17,7 +17,7 @@ M0–M5 complete: Scaffold, Visual embedding, Retrieval, Vision synthesis, Bench
 Known limits (details in [PROGRESS.md](PROGRESS.md)):
 
 - The API defaults to the stub embedder, so retrieval over HTTP is random until you set `FACSIMILE_EMBEDDER` (see [Environment variables](#environment-variables)).
-- Citations are bare page numbers, so with several documents indexed an answer cannot say which document page 7 came from.
+- If the model cites a bare `[Page N]` while the retrieved pages come from more than one document, `cited` lists every retrieved page numbered N, since the citation does not say which one. The model is asked to cite `[doc_id, Page N]` in that case.
 
 ## Quickstart
 
@@ -43,7 +43,8 @@ curl -X POST http://localhost:8000/ingest \
 curl -X POST http://localhost:8000/ask \
   -H "Content-Type: application/json" \
   -d '{"query": "What was total revenue?", "top_k": 3}'
-# → {"answer": "Total revenue was $4.2B [Page 7].", "cited_pages": [7], ...}
+# → {"answer": "Total revenue was $4.2B [Page 7].", "cited_pages": [7],
+#    "cited": [{"doc_id": "annual_report", "page_num": 7}], ...}
 
 # Open the visual viewer
 open http://localhost:8000/viewer
@@ -86,10 +87,13 @@ open http://localhost:8000/viewer
 {
   "answer": "Total revenue was $4.2B as shown in the income statement [Page 7].",
   "cited_pages": [7],
+  "cited": [{ "doc_id": "annual_report", "page_num": 7 }],
   "model": "claude-opus-4-8",
   "retrieved_pages": [{ "doc_id": "annual_report", "page_num": 7, "score": 0.821, "doc_path": "annual_report.pdf" }]
 }
 ```
+
+When the retrieved pages come from more than one document, the answer cites `[doc_id, Page N]` and `cited` names the document of each cited page, so page 7 of two reports can be told apart. The viewer highlights cited pages by document and page number.
 
 ## Benchmark
 

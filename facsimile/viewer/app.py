@@ -146,17 +146,19 @@ def viewer_html(api_base: str = "") -> str:
 
     function renderAnswer(data) {{
       document.getElementById('answer-text').textContent = data.answer;
-      const citedPages = data.cited_pages || [];
+      const cited = data.cited || [];
       const badge = document.getElementById('cited-badge');
-      badge.textContent = citedPages.length
-        ? 'Cited pages: ' + citedPages.map(p => 'Page ' + p).join(', ')
+      badge.textContent = cited.length
+        ? 'Cited pages: ' + cited.map(c => c.doc_id + ' · Page ' + c.page_num).join(', ')
         : 'No page citations found';
       document.getElementById('answer-card').style.display = 'block';
 
       const grid = document.getElementById('pages-grid');
       grid.innerHTML = '';
       (data.retrieved_pages || []).forEach(page => {{
-        const isCited = citedPages.includes(page.page_num);
+        const isCited = cited.some(
+          c => c.doc_id === page.doc_id && c.page_num === page.page_num
+        );
         const card = document.createElement('div');
         card.className = 'page-card' + (isCited ? ' cited' : '');
         const citedTag = isCited ? '<span class="cited-tag">CITED</span>' : '';

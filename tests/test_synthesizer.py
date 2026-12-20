@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 import pytest
 from PIL import Image
 
-from facsimile.answer.synthesizer import Answer, _CITATION_RE, synthesize
+from facsimile.answer.synthesizer import Answer, PageRef, _CITATION_RE, synthesize
 
 
 # ---------------------------------------------------------------------------
@@ -198,3 +198,123 @@ class TestSynthesize:
         from facsimile.answer import Answer as A, synthesize as s
         assert A is Answer
         assert s is synthesize
+
+
+# ---------------------------------------------------------------------------
+# Pages from more than one document
+# ---------------------------------------------------------------------------
+
+
+def _text_blocks(client: MagicMock) -> list[str]:
+    content = client.messages.create.call_args[1]["messages"][0]["content"]
+    return [b["text"] for b in content if b["type"] == "text"]
+
+
+class TestDocumentQualifiedCitations:
+    def test_two_pages_with_the_same_number_get_different_labels(self, tmp_path):
+        a = _make_png(tmp_path, "a.png")
+        b = _make_png(tmp_path, "b.png")
+        client = _fake_client("ok")
+        synthesize(
+            "q", [("report-a", 7, a), ("report-b", 7, b)], anthropic_client=client
+        )
+        labels = [t for t in _text_blocks(client) if t.startswith("---")]
+        assert len(labels) == 2
+        assert labels[0] != labels[1]
+        assert "report-a" in labels[0] and "Page 7" in labels[0]
+        assert "report-b" in labels[1] and "Page 7" in labels[1]
+
+    def test_system_prompt_asks_for_the_document_in_each_citation(self, tmp_path):
+        a = _make_png(tmp_path, "a.png")
+        b = _make_png(tmp_path, "b.png")
+        client = _fake_client("ok")
+        synthesize("q", [("report-a", 1, a), ("report-b", 2, b)], anthropic_client=client)
+        system = client.messages.create.call_args[1]["system"]
+        assert "[report-a, Page 3]" in system
+
+    def test_qualified_citation_names_the_document(self, tmp_path):
+        a = _make_png(tmp_path, "a.png")
+        b = _make_png(tmp_path, "b.png")
+        client = _fake_client("Margin was 38% [report-b, Page 7].")
+        result = synthesize(
+            "q", [("report-a", 7, a), ("report-b", 7, b)], anthropic_client=client
+        )
+        assert result.cited == [PageRef("report-b", 7)]
+        assert result.cited_pages == [7]
+
+    def test_qualified_citation_tolerates_quotes_and_case(self, tmp_path):
+        a = _make_png(tmp_path, "a.png")
+        b = _make_png(tmp_path, "b.png")
+        client = _fake_client('See ["report-a", page 2].')
+        result = synthesize(
+            "q", [("report-a", 2, a), ("report-b", 2, b)], anthropic_client=client
+        )
+        assert result.cited == [PageRef("report-a", 2)]
+
+    def test_doc_id_with_regex_characters(self, tmp_path):
+        a = _make_png(tmp_path, "a.png")
+        b = _make_png(tmp_path, "b.png")
+        client = _fake_client("See [q3 (final)+, Page 1].")
+        result = synthesize(
+            "q", [("q3 (final)+", 1, a), ("q3", 1, b)], anthropic_client=client
+        )
+        assert result.cited == [PageRef("q3 (final)+", 1)]
+
+    def test_citation_of_a_page_not_shown_is_left_out_of_cited(self, tmp_path):
+        a = _make_png(tmp_path, "a.png")
+        b = _make_png(tmp_path, "b.png")
+        client = _fake_client("[report-a, Page 9] and [report-b, Page 1].")
+        result = synthesize(
+            "q", [("report-a", 1, a), ("report-b", 1, b)], anthropic_client=client
+        )
+        assert result.cited == [PageRef("report-b", 1)]
+        assert result.cited_pages == [1, 9]
+
+    def test_bare_citation_matching_one_shown_page_resolves_to_it(self, tmp_path):
+        a = _make_png(tmp_path, "a.png")
+        b = _make_png(tmp_path, "b.png")
+        client = _fake_client("See [Page 4].")
+        result = synthesize(
+            "q", [("report-a", 4, a), ("report-b", 9, b)], anthropic_client=client
+        )
+        assert result.cited == [PageRef("report-a", 4)]
+
+    def test_ambiguous_bare_citation_lists_every_shown_page_with_that_number(
+        self, tmp_path
+    ):
+        a = _make_png(tmp_path, "a.png")
+        b = _make_png(tmp_path, "b.png")
+        client = _fake_client("See [Page 7].")
+        result = synthesize(
+            "q", [("report-a", 7, a), ("report-b", 7, b)], anthropic_client=client
+        )
+        assert result.cited == [PageRef("report-a", 7), PageRef("report-b", 7)]
+
+    def test_cited_follows_the_order_the_pages_were_given(self, tmp_path):
+        a = _make_png(tmp_path, "a.png")
+        b = _make_png(tmp_path, "b.png")
+        client = _fake_client("[report-a, Page 1] then [report-b, Page 3].")
+        result = synthesize(
+            "q", [("report-b", 3, b), ("report-a", 1, a)], anthropic_client=client
+        )
+        assert result.cited == [PageRef("report-b", 3), PageRef("report-a", 1)]
+
+    def test_one_document_keeps_the_plain_page_labels(self, tmp_path):
+        a = _make_png(tmp_path, "a.png")
+        b = _make_png(tmp_path, "b.png")
+        client = _fake_client("[Page 2].")
+        result = synthesize(
+            "q", [("report-a", 1, a), ("report-a", 2, b)], anthropic_client=client
+        )
+        labels = [t for t in _text_blocks(client) if t.startswith("---")]
+        assert labels == ["--- Page 1 ---", "--- Page 2 ---"]
+        assert result.cited == [PageRef("report-a", 2)]
+
+    def test_pages_without_a_document_give_refs_with_no_doc_id(self, tmp_path):
+        a = _make_png(tmp_path, "a.png")
+        client = _fake_client("[Page 1].")
+        result = synthesize("q", [(1, a)], anthropic_client=client)
+        assert result.cited == [PageRef(None, 1)]
+
+    def test_answer_built_without_cited_defaults_to_empty(self):
+        assert Answer(text="x", cited_pages=[], model="m").cited == []

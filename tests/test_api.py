@@ -13,6 +13,7 @@ from PIL import Image
 
 import facsimile.ingest.embed as embed_module
 from facsimile.answer.synthesizer import Answer as SynthAnswer
+from facsimile.answer.synthesizer import PageRef
 from facsimile.api.main import _state, app
 from facsimile.index.store import ensure_collection, get_memory_client
 from facsimile.ingest.embed import StubEmbedder
@@ -340,6 +341,45 @@ def test_ask_returns_cited_pages():
         client.post("/ingest", files={"file": ("x.pdf", pdf, "application/pdf")})
         data = client.post("/ask", json={"query": "data", "top_k": 1}).json()
     assert 1 in data["cited_pages"]
+
+
+def test_ask_passes_each_page_document_to_the_synthesizer():
+    with patch(
+        "facsimile.answer.synthesizer.synthesize", return_value=_STUB_ANSWER
+    ) as synth:
+        pdf = _make_pdf(1)
+        client.post("/ingest", files={"file": ("report-a.pdf", pdf, "application/pdf")})
+        client.post("/ingest", files={"file": ("report-b.pdf", pdf, "application/pdf")})
+        client.post("/ask", json={"query": "margin", "top_k": 2})
+    page_images = synth.call_args[0][1]
+    assert sorted((d, n) for d, n, _ in page_images) == [("report-a", 1), ("report-b", 1)]
+
+
+def test_ask_returns_cited_pages_with_their_document():
+    stub = SynthAnswer(
+        text="[report-b, Page 1] has it.",
+        cited_pages=[1],
+        model="stub",
+        cited=[PageRef("report-b", 1)],
+    )
+    with patch("facsimile.answer.synthesizer.synthesize", return_value=stub):
+        pdf = _make_pdf(1)
+        client.post("/ingest", files={"file": ("report-a.pdf", pdf, "application/pdf")})
+        client.post("/ingest", files={"file": ("report-b.pdf", pdf, "application/pdf")})
+        data = client.post("/ask", json={"query": "margin", "top_k": 2}).json()
+    assert data["cited"] == [{"doc_id": "report-b", "page_num": 1}]
+    assert data["cited_pages"] == [1]
+
+
+def test_ask_with_no_pages_returns_empty_cited():
+    data = client.post("/ask", json={"query": "revenue?", "top_k": 3}).json()
+    assert data["cited"] == []
+
+
+def test_viewer_highlights_by_document_and_page():
+    html = client.get("/viewer").text
+    assert "data.cited" in html
+    assert "c.doc_id === page.doc_id" in html
 
 
 def test_ask_returns_model_field():

@@ -170,6 +170,11 @@ Retrieve the top-`k` pages for the query, load their rasterized images from disk
 pass them to a Claude vision model. Returns a grounded answer with `[Page N]` citation
 markers and the list of pages that were shown to the model.
 
+When the retrieved pages come from more than one document, each image is labelled with
+its document as well as its page number and the model is asked to cite
+`[doc_id, Page N]`, so page 7 of two reports can be told apart. `cited` lists the
+retrieved pages the answer cites, each with its document.
+
 **Request** — `application/json`
 
 ```json
@@ -190,6 +195,9 @@ markers and the list of pages that were shown to the model.
 {
   "answer": "The gross profit margin in Q3 was 38.2% [Page 17].",
   "cited_pages": [17],
+  "cited": [
+    { "doc_id": "annual_report_2024", "page_num": 17 }
+  ],
   "model": "claude-opus-4-8",
   "retrieved_pages": [
     {
@@ -204,15 +212,16 @@ markers and the list of pages that were shown to the model.
 
 | Field | Type | Description |
 |---|---|---|
-| `answer` | string | Vision-model response with inline `[Page N]` citation markers. |
-| `cited_pages` | integer[] | Page numbers cited in the answer, in ascending order. |
+| `answer` | string | Vision-model response with inline `[Page N]` citation markers, or `[doc_id, Page N]` when the retrieved pages span more than one document. |
+| `cited_pages` | integer[] | Every page number cited in the answer, in ascending order, without its document. Kept for existing clients; use `cited` to tell documents apart. |
+| `cited` | CitedPage[] | The retrieved pages the answer cites, as `{doc_id, page_num}`, in retrieval order. A `[doc_id, Page N]` citation gives that page. A bare `[Page N]` gives every retrieved page numbered N: one page when all retrieved pages come from one document, possibly more when they do not. Citations of pages that were not retrieved are left out. |
 | `model` | string | Claude model ID used for synthesis (e.g. `"claude-opus-4-8"`). |
 | `retrieved_pages` | PageInfo[] | Pages passed to the vision model (see `POST /retrieve` for field docs). |
 
 **Special cases**
 
-If no pages are indexed yet, `answer` is a human-readable message and `cited_pages` is
-empty; no Anthropic API call is made. Same if the rasterized PNGs are missing on disk
+If no pages are indexed yet, `answer` is a human-readable message and `cited_pages` and
+`cited` are empty; no Anthropic API call is made. Same if the rasterized PNGs are missing on disk
 (re-ingesting the document resolves this).
 
 **Error responses**
@@ -324,8 +333,18 @@ xdg-open http://localhost:8000/viewer   # Linux
 {
   "answer": "string",
   "cited_pages": [0],
+  "cited": [ /* CitedPage[] */ ],
   "model": "string",
   "retrieved_pages": [ /* PageInfo[] */ ]
+}
+```
+
+### `CitedPage`
+
+```json
+{
+  "doc_id": "string",
+  "page_num": 0
 }
 ```
 
@@ -354,7 +373,8 @@ xdg-open http://localhost:8000/viewer   # Linux
 
 3. Ask a question
    POST /ask  { "query": "What was revenue in FY2024?" }
-   → { "answer": "...[Page 7]...", "cited_pages": [7], ... }
+   → { "answer": "...[Page 7]...", "cited_pages": [7],
+       "cited": [{ "doc_id": "report", "page_num": 7 }], ... }
 
 4. Browse the viewer
    GET /viewer  → open in browser; page images with cited-page highlight

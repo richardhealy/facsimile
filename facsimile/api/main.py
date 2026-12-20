@@ -183,13 +183,23 @@ class AskRequest(BaseModel):
     """Number of pages to retrieve and pass to the vision-LLM."""
 
 
+class CitedPage(BaseModel):
+    """One retrieved page that the answer cites."""
+
+    doc_id: str
+    page_num: int
+
+
 class AskResponse(BaseModel):
     """Response returned by ``POST /ask``."""
 
     answer: str
-    """Vision-LLM response text with ``[Page N]`` citation markers."""
+    """Vision-LLM response text with ``[Page N]`` citation markers, or
+    ``[doc_id, Page N]`` when the retrieved pages span more than one document."""
     cited_pages: list[int]
-    """Page numbers cited in the answer, in ascending order."""
+    """Page numbers cited in the answer, in ascending order, without their documents."""
+    cited: list[CitedPage] = []
+    """The retrieved pages the answer cites, each with its document, in retrieval order."""
     model: str
     """Claude model ID used for synthesis."""
     retrieved_pages: list[PageInfo]
@@ -309,8 +319,9 @@ def ask(req: AskRequest) -> AskResponse:
 
     Retrieved page images are loaded from disk (written by ``POST /ingest``)
     and passed to :func:`~facsimile.answer.synthesizer.synthesize`.  The
-    response includes the answer text, the page numbers cited by the model,
-    and the full list of retrieved pages for display in the viewer.
+    response includes the answer text, the pages cited by the model (with
+    their documents in ``cited``), and the full list of retrieved pages for
+    display in the viewer.
     """
     if _state.retriever is None:
         raise HTTPException(status_code=503, detail="Store not initialised")
@@ -330,7 +341,7 @@ def ask(req: AskRequest) -> AskResponse:
         )
 
     page_images = [
-        (p.page_num, _page_image_path(_state.data_dir, p.doc_id, p.page_num))
+        (p.doc_id, p.page_num, _page_image_path(_state.data_dir, p.doc_id, p.page_num))
         for p in pages
         if _page_image_path(_state.data_dir, p.doc_id, p.page_num).exists()
     ]
@@ -347,6 +358,11 @@ def ask(req: AskRequest) -> AskResponse:
     return AskResponse(
         answer=answer.text,
         cited_pages=answer.cited_pages,
+        cited=[
+            CitedPage(doc_id=ref.doc_id, page_num=ref.page_num)
+            for ref in answer.cited
+            if ref.doc_id is not None
+        ],
         model=answer.model,
         retrieved_pages=page_infos,
     )

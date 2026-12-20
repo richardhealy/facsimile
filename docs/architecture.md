@@ -89,7 +89,7 @@ flowchart LR
     QV --> Qdrant["Qdrant query_pages()\nMaxSim comparator"]
     Qdrant --> Pages["RetrievedPage list\n(ranked by MaxSim score)"]
     Pages --> Synth["synthesize()\n(Claude vision model)"]
-    Synth --> Ans["Answer\n(text + [Page N] citations)"]
+    Synth --> Ans["Answer\n(text + [Page N] or\n[doc_id, Page N] citations)"]
 ```
 
 1. `Retriever.retrieve(query)` calls `Embedder.embed_queries([query])` to get a
@@ -103,7 +103,11 @@ flowchart LR
 4. `POST /ask` loads the corresponding PNGs from disk, builds an interleaved
    image+text message for the Claude vision API, and calls `synthesize()`.
 5. `synthesize()` prompts the model to emit `[Page N]` citation markers, then
-   extracts them with a regex and returns an `Answer(text, cited_pages, model)`.
+   extracts them with a regex and returns an `Answer(text, cited_pages, model, cited)`.
+   When the retrieved pages span more than one document, each image is
+   labelled `--- doc_id, Page N ---` and the model is asked to cite
+   `[doc_id, Page N]`; `cited` holds the shown pages the answer cites as
+   `PageRef(doc_id, page_num)`, which `/ask` returns as `cited`.
 
 ---
 
@@ -169,6 +173,18 @@ setting to change it.
 prompt. Citation extraction uses a regex (`[Page N]`) rather than structured
 output — this keeps the API surface simple and lets the model's reasoning flow
 naturally without forcing JSON formatting.
+
+With pages from more than one document, the labels and the citation format
+include the document, since page numbers alone repeat across documents. The
+qualified-citation pattern is built from the shown `doc_id` values (escaped),
+so a document name with brackets or regex characters still matches, and a
+citation of a page that was not shown is left out of `cited`. A bare
+`[Page N]` in that case still resolves to every shown page numbered N, which
+can be more than one. Single-document answers keep the plain `[Page N]` form.
+
+Up to 20 December 2026 the labels and citations carried only the page number,
+so two retrieved pages numbered 7 from different reports were both labelled
+`--- Page 7 ---`, and the viewer highlighted both when either was cited.
 
 ### Point ID stability
 
