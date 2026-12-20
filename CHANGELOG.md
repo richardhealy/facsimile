@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed: 2026-12-20 (citations across documents)
+- `synthesize()` accepts `(doc_id, page_num, path)` triples as well as `(page_num, path)` pairs. When the pages span more than one document, each image is labelled `--- doc_id, Page N ---` instead of `--- Page N ---`, and the system prompt asks for `[doc_id, Page N]` citations. Before, page 7 of `report-a` and page 7 of `report-b` got the same label, so neither the model nor the caller could tell them apart.
+- New `PageRef(doc_id, page_num)` and `Answer.cited`: the shown pages the answer cites, in the order they were passed in. A qualified citation gives that page (quotes and case tolerated, document names matched literally); a bare `[Page N]` gives every shown page numbered N; citations of pages not shown are left out. `Answer.cited_pages` still lists every cited page number and now includes those from qualified citations.
+- `POST /ask` passes each page's `doc_id` to `synthesize()` and returns a new `cited` field (`[{doc_id, page_num}]`). `cited_pages` is unchanged.
+- The viewer highlights a page only when its document and page number are both cited (it used to match on page number alone, so page 7 of every retrieved document lit up), and its badge names the document.
+- `docs/api.md`, `docs/openapi.json`, `docs/architecture.md` and the README describe the new field and citation form; the README known limit about bare page numbers is replaced by the narrower one that remains.
+- 16 new tests; 209 total.
+
 ### Fixed: 2026-12-11 (ingest order)
 - `POST /ingest` now writes a document's page images only after its new version has been embedded and indexed. Before, it saved the images first, so a re-ingest that failed while embedding or indexing left `GET /pages` and `/ask` showing the new pages while the index still held the old vectors (a 1-page `report.pdf` re-ingested with a different page size kept serving the new 625 x 625 image after a 500). Now a failed re-ingest leaves the images on disk unchanged.
 - `POST /ingest` rasterizes the PDF once and embeds those same images, instead of rendering it a second time inside `ingest_and_store()` from a temporary copy.
