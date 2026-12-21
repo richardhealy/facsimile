@@ -29,7 +29,7 @@
     "/ingest": {
       "post": {
         "summary": "Ingest",
-        "description": "Upload a PDF; rasterize, embed, and index every page.\n\nThe PDF is rasterized once; the same images are embedded, indexed and\nthen saved under ``{DATA_DIR}/{doc_id}/`` so they can be served by\n``GET /pages/{doc_id}/{page_num}`` and displayed in the viewer.\nRe-ingesting a ``doc_id`` replaces its pages.  Nothing on disk changes\nuntil the new version is indexed, so a re-ingest that fails while\nembedding or indexing leaves the old page images matching the old index.\nAfter that, the new images are written and any numbered beyond the new\nlast page are deleted.\n\nReturns the ``doc_id`` (derived from the filename stem) and the number of\npages indexed.",
+        "description": "Upload a PDF; rasterize, embed, and index every page.\n\nThe PDF is rasterized once; the same images are saved under\n``{DATA_DIR}/{doc_id}/``, embedded and indexed, so they can be served by\n``GET /pages/{doc_id}/{page_num}`` and displayed in the viewer.\nRe-ingesting a ``doc_id`` replaces its pages.  The new images are first\nwritten under hidden temporary names; only when all of them are written\nis the document embedded and indexed, and only once the index holds the\nnew version are the images moved into place and any numbered beyond the\nnew last page deleted.  So a re-ingest that fails while writing images,\nembedding or indexing leaves the served images and the index both on the\nold version, and removes its temporary files.\n\nReturns the ``doc_id`` (derived from the filename stem) and the number of\npages indexed.",
         "operationId": "ingest_ingest_post",
         "requestBody": {
           "content": {

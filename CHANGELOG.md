@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed: 2026-12-21 (page images written before indexing)
+- `POST /ingest` now writes each new page image to a hidden temporary file in the document's folder (`.ingest-<token>-page_NNNN.png`) before embedding and indexing, and renames them over the served images only once the index holds the new version. Before, the images were written after indexing, so a write that failed partway (a full disk, say) left the index on the new version while page 1 was new and the later pages were the old ones.
+- A failed image write now returns `500` before the index changes, and the files written so far are deleted. A failed embed or index also deletes the temporary files. A first ingest that fails leaves no empty page folder behind.
+- `docs/api.md` and `docs/architecture.md` describe the new order; the `PROGRESS.md` known issue is narrowed to a rename failing partway.
+- 6 new tests (2 fail on the old code); 215 total.
+
 ### Fixed: 2026-12-20 (citations across documents)
 - `synthesize()` accepts `(doc_id, page_num, path)` triples as well as `(page_num, path)` pairs. When the pages span more than one document, each image is labelled `--- doc_id, Page N ---` instead of `--- Page N ---`, and the system prompt asks for `[doc_id, Page N]` citations. Before, page 7 of `report-a` and page 7 of `report-b` got the same label, so neither the model nor the caller could tell them apart.
 - New `PageRef(doc_id, page_num)` and `Answer.cited`: the shown pages the answer cites, in the order they were passed in. A qualified citation gives that page (quotes and case tolerated, document names matched literally); a bare `[Page N]` gives every shown page numbered N; citations of pages not shown are left out. `Answer.cited_pages` still lists every cited page number and now includes those from qualified citations.

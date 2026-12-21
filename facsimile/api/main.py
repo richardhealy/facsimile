@@ -35,9 +35,11 @@ lifespan.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import re
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -236,6 +238,46 @@ def _remove_stale_page_images(page_dir: Path, page_count: int) -> None:
             path.unlink(missing_ok=True)
 
 
+def _stage_page_images(page_dir: Path, page_images: list) -> list[tuple[Path, Path]]:
+    """Write every page image to a hidden temporary file in *page_dir*.
+
+    Returns ``(staged, final)`` path pairs for :func:`_commit_staged`.  The
+    temporary names start with ``.ingest-`` so ``GET /pages`` never serves
+    them and :func:`_remove_stale_page_images` never matches them.  If any
+    write fails (a full disk, say), the files already staged are removed and
+    the error is raised, leaving the folder as it was.
+    """
+    token = uuid.uuid4().hex[:12]
+    staged: list[tuple[Path, Path]] = []
+    try:
+        for i, img in enumerate(page_images):
+            name = f"page_{i + 1:04d}.png"
+            tmp = page_dir / f".ingest-{token}-{name}"
+            staged.append((tmp, page_dir / name))
+            img.save(tmp, format="PNG")
+    except BaseException:
+        _discard_staged(staged)
+        raise
+    return staged
+
+
+def _discard_staged(staged: list[tuple[Path, Path]]) -> None:
+    """Delete staged temporary files; used when an ingest does not complete."""
+    for tmp, _ in staged:
+        tmp.unlink(missing_ok=True)
+
+
+def _commit_staged(staged: list[tuple[Path, Path]]) -> None:
+    """Move staged images over the served ones.
+
+    Each move is an ``os.replace`` within one folder, which needs no free
+    space, so once every image has been written this step does not fail for
+    lack of disk.
+    """
+    for tmp, final in staged:
+        os.replace(tmp, final)
+
+
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
@@ -250,14 +292,16 @@ def health() -> dict:
 async def ingest(file: UploadFile = File(...)) -> IngestResponse:
     """Upload a PDF; rasterize, embed, and index every page.
 
-    The PDF is rasterized once; the same images are embedded, indexed and
-    then saved under ``{DATA_DIR}/{doc_id}/`` so they can be served by
+    The PDF is rasterized once; the same images are saved under
+    ``{DATA_DIR}/{doc_id}/``, embedded and indexed, so they can be served by
     ``GET /pages/{doc_id}/{page_num}`` and displayed in the viewer.
-    Re-ingesting a ``doc_id`` replaces its pages.  Nothing on disk changes
-    until the new version is indexed, so a re-ingest that fails while
-    embedding or indexing leaves the old page images matching the old index.
-    After that, the new images are written and any numbered beyond the new
-    last page are deleted.
+    Re-ingesting a ``doc_id`` replaces its pages.  The new images are first
+    written under hidden temporary names; only when all of them are written
+    is the document embedded and indexed, and only once the index holds the
+    new version are the images moved into place and any numbered beyond the
+    new last page deleted.  So a re-ingest that fails while writing images,
+    embedding or indexing leaves the served images and the index both on the
+    old version, and removes its temporary files.
 
     Returns the ``doc_id`` (derived from the filename stem) and the number of
     pages indexed.
@@ -280,15 +324,32 @@ async def ingest(file: UploadFile = File(...)) -> IngestResponse:
     pdf_bytes = await file.read()
     page_images = rasterize_bytes(pdf_bytes)
 
-    records = embed_pages(page_images, _state.embedder, doc_id=doc_id, doc_path=filename)
-    store_records(_state.client, records, doc_id)
-
-    # Only once the index holds the new version: a failure above leaves the
-    # old images in place, still matching the vectors the index has.
+    # Write the new images under temporary names before the index changes,
+    # so a failed write (a full disk, say) stops the ingest while the index
+    # and the served images are both still the old version.
     page_dir = _state.data_dir / doc_id
+    new_folder = not page_dir.exists()
     page_dir.mkdir(parents=True, exist_ok=True)
-    for i, img in enumerate(page_images):
-        img.save(page_dir / f"page_{i + 1:04d}.png", format="PNG")
+    try:
+        staged = _stage_page_images(page_dir, page_images)
+        try:
+            records = embed_pages(
+                page_images, _state.embedder, doc_id=doc_id, doc_path=filename
+            )
+            store_records(_state.client, records, doc_id)
+        except BaseException:
+            _discard_staged(staged)
+            raise
+    except BaseException:
+        if new_folder:
+            # Only removes the folder if nothing else was put in it meanwhile.
+            with contextlib.suppress(OSError):
+                page_dir.rmdir()
+        raise
+
+    # The index holds the new version: swap the staged images in and drop
+    # any page beyond the new last one.
+    _commit_staged(staged)
     _remove_stale_page_images(page_dir, len(page_images))
 
     return IngestResponse(doc_id=doc_id, pages=len(page_images))

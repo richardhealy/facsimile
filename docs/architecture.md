@@ -48,10 +48,11 @@ facsimile/
 ```mermaid
 flowchart LR
     PDF[PDF file] --> Raster["rasterize_bytes()\n(pypdfium2 @ 150 DPI)"]
-    Raster --> Embed["embed_pages()\nEmbedder.embed_images()"]
+    Raster --> Stage["page PNGs written to DATA_DIR\nunder hidden temporary names"]
+    Stage --> Embed["embed_pages()\nEmbedder.embed_images()"]
     Embed --> Patches["per-page patch vectors\n(n_patches × 128)"]
     Patches --> Qdrant["store_records()\nupsert, then delete other pages"]
-    Qdrant --> PNGs["page PNGs written to DATA_DIR\n(only after the index succeeds)"]
+    Qdrant --> PNGs["temporary PNGs renamed into place\n(only after the index succeeds)"]
 ```
 
 1. `POST /ingest` receives raw PDF bytes. A filename whose stem is only dots
@@ -59,24 +60,29 @@ flowchart LR
    or its parent.
 2. `rasterize_bytes()` decodes the PDF via `pypdfium2` at 150 DPI and returns a
    `list[PIL.Image]`, one per page. This is the only time the PDF is rendered:
-   the same images are embedded and later saved.
-3. `embed_pages()` (in `ingest/pipeline.py`) calls `Embedder.embed_images()`,
+   the same images are saved and embedded.
+3. Each image is written to `{DATA_DIR}/{doc_id}/` under a hidden temporary
+   name (`.ingest-<token>-page_NNNN.png`), which `GET /pages` never serves. If
+   any write fails (a full disk, say), the files written so far are removed
+   and the request fails before the index is touched.
+4. `embed_pages()` (in `ingest/pipeline.py`) calls `Embedder.embed_images()`,
    which turns each image into a matrix of patch-level vectors
    `(n_patches, 128)`, and builds one `PageRecord` per page. The real
    implementation uses ColPali or ColQwen2; `StubEmbedder` emits deterministic
    random vectors for tests. The record's `doc_path` is the uploaded filename.
-4. `store_records()` calls `upsert_pages()`, which stores each page as a Qdrant
+5. `store_records()` calls `upsert_pages()`, which stores each page as a Qdrant
    point whose `vector` field is the full patch matrix. The point ID is a
    SHA-256 hash of `(doc_id, page_num)`, so re-ingesting overwrites the same
    points. `delete_other_pages()` then removes any other point stored for that
    `doc_id`, so a document that lost pages does not keep them in the index.
-5. Only now are the page PNGs written to `{DATA_DIR}/{doc_id}/page_NNNN.png`,
-   for `GET /pages/{doc_id}/{page_num}`, and any PNG numbered beyond the new
-   last page is deleted. Because nothing on disk changes before the index
-   update succeeds, a re-ingest that fails while embedding or indexing leaves
+6. Only now are the temporary files renamed to
+   `{DATA_DIR}/{doc_id}/page_NNNN.png`, for `GET /pages/{doc_id}/{page_num}`,
+   and any PNG numbered beyond the new last page is deleted. A rename within
+   one folder needs no free space. If embedding or indexing fails, the
+   temporary files are deleted instead. Either way, a failed re-ingest leaves
    the old images in place, still matching the vectors the index holds.
 
-`ingest_and_store()` runs steps 2 to 4 for a PDF on disk (rendering it with
+`ingest_and_store()` runs steps 2, 4 and 5 for a PDF on disk (rendering it with
 `rasterize_pdf()`) and writes no images. It is the entry point for indexing a
 file from Python rather than through the API.
 
