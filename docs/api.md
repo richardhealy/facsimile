@@ -67,12 +67,14 @@ served by `GET /pages/{doc_id}/{page_num}` and displayed in the viewer.
 The `doc_id` used for all subsequent calls is derived from the uploaded filename stem
 (e.g. uploading `annual_report_2024.pdf` creates `doc_id = "annual_report_2024"`).
 
-Uploading a file with the same name again replaces that document. The page images are
-written only after the new version is indexed, and then any page image numbered beyond its
-last page is deleted, so after re-ingesting a shorter version `GET /pages` returns `404` for
-the pages it no longer has. Other files in the document's folder are left alone. If embedding
-or indexing fails, the request returns `500` and the document's images on disk are unchanged,
-so they still match the version the index holds.
+Uploading a file with the same name again replaces that document. The new page images are
+first written under hidden temporary names, and they replace the served ones only after the
+new version is indexed. Then any page image numbered beyond its last page is deleted, so
+after re-ingesting a shorter version `GET /pages` returns `404` for the pages it no longer
+has. Other files in the document's folder are left alone. If writing the images (a full disk,
+say), embedding or indexing fails, the request returns `500`, the temporary files are deleted
+and the document's served images are unchanged, so they still match the version the index
+holds.
 
 **Response `200 application/json`**
 

@@ -228,6 +228,101 @@ def test_successful_reingest_replaces_the_page_images(tmp_path):
     assert _page_size(tmp_path / "doc" / "page_0001.png") == (625, 625)
 
 
+_real_save = Image.Image.save
+
+
+def _save_failing_on_call(n: int):
+    """A stand-in for ``Image.save`` that raises on its *n*-th call (1-based),
+    as a full disk would, and saves normally otherwise."""
+    calls = {"count": 0}
+
+    def save(self, fp, *args, **kwargs):
+        calls["count"] += 1
+        if calls["count"] == n:
+            raise OSError(28, "No space left on device")
+        return _real_save(self, fp, *args, **kwargs)
+
+    return save
+
+
+def _reingest_300pt(name: str = "doc.pdf", n_pages: int = 2):
+    return client.post(
+        "/ingest",
+        files={"file": (name, _make_pdf(n_pages, width=300, height=300), "application/pdf")},
+    )
+
+
+def test_reingest_that_fails_to_write_an_image_keeps_the_old_page_images(tmp_path):
+    _ingest("doc.pdf", 2)
+    pages = [tmp_path / "doc" / "page_0001.png", tmp_path / "doc" / "page_0002.png"]
+    old_sizes = [_page_size(p) for p in pages]
+    with (
+        patch.object(Image.Image, "save", _save_failing_on_call(2)),
+        pytest.raises(OSError, match="No space left"),
+    ):
+        _reingest_300pt()
+    # Page 1 must not be the new version next to the old page 2.
+    assert [_page_size(p) for p in pages] == old_sizes
+
+
+def test_reingest_that_fails_to_write_an_image_leaves_the_index_alone(tmp_path):
+    _ingest("doc.pdf", 2)
+    with (
+        patch.object(Image.Image, "save", _save_failing_on_call(2)),
+        patch("facsimile.api.main.store_records") as store,
+        pytest.raises(OSError),
+    ):
+        _reingest_300pt()
+    # The images were not all written, so the index must keep the old version.
+    store.assert_not_called()
+
+
+def test_reingest_that_fails_to_write_an_image_leaves_no_partial_files(tmp_path):
+    _ingest("doc.pdf", 2)
+    with (
+        patch.object(Image.Image, "save", _save_failing_on_call(2)),
+        pytest.raises(OSError),
+    ):
+        _reingest_300pt()
+    assert sorted(p.name for p in (tmp_path / "doc").iterdir()) == [
+        "page_0001.png",
+        "page_0002.png",
+    ]
+
+
+def test_reingest_that_fails_to_index_leaves_no_partial_files(tmp_path):
+    _ingest("doc.pdf", 2)
+    with (
+        patch("facsimile.api.main.store_records", side_effect=RuntimeError("index failed")),
+        pytest.raises(RuntimeError),
+    ):
+        _reingest_300pt()
+    assert sorted(p.name for p in (tmp_path / "doc").iterdir()) == [
+        "page_0001.png",
+        "page_0002.png",
+    ]
+
+
+def test_successful_reingest_leaves_no_partial_files(tmp_path):
+    _ingest("doc.pdf", 3)
+    _reingest_300pt(n_pages=2)
+    assert sorted(p.name for p in (tmp_path / "doc").iterdir()) == [
+        "page_0001.png",
+        "page_0002.png",
+    ]
+    assert _page_size(tmp_path / "doc" / "page_0002.png") == (625, 625)
+
+
+def test_first_ingest_that_fails_to_index_leaves_no_page_folder(tmp_path):
+    with (
+        patch("facsimile.api.main.store_records", side_effect=RuntimeError("index failed")),
+        pytest.raises(RuntimeError),
+    ):
+        _ingest("new.pdf", 2)
+    assert not (tmp_path / "new").exists()
+    assert client.get("/pages/new/1").status_code == 404
+
+
 def test_ingest_rasterizes_the_pdf_once():
     pdf = _make_pdf(2)
     with patch("pypdfium2.PdfDocument", wraps=pdfium.PdfDocument) as opened:
