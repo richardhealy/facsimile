@@ -4,6 +4,11 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added: 2026-12-26 (integration guide)
+- New `docs/integration.md`: installing, running the service and what each setting does when left out, keeping the Qdrant index and `DATA_DIR` page images together, calling the API over HTTP (document identity, scores, `/ask`, the errors to handle), using the modules as a library, bringing your own embedder, and testing an integration without a model or API key. Every example was run and its output copied from the run.
+- The guide records that dispatch cannot reach facsimile yet: dispatch's HTTP adapter calls `GET /healthz` and `POST /query` and needs a `confidence`, and facsimile serves `/health` and `/ask`. The README lists this under Known limits and links the docs.
+- Docs only; no code change. 215 tests, unchanged.
+
 ### Fixed: 2026-12-21 (page images written before indexing)
 - `POST /ingest` now writes each new page image to a hidden temporary file in the document's folder (`.ingest-<token>-page_NNNN.png`) before embedding and indexing, and renames them over the served images only once the index holds the new version. Before, the images were written after indexing, so a write that failed partway (a full disk, say) left the index on the new version while page 1 was new and the later pages were the old ones.
 - A failed image write now returns `500` before the index changes, and the files written so far are deleted. A failed embed or index also deletes the temporary files. A first ingest that fails leaves no empty page folder behind.

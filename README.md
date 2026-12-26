@@ -18,6 +18,13 @@ Known limits (details in [PROGRESS.md](PROGRESS.md)):
 
 - The API defaults to the stub embedder, so retrieval over HTTP is random until you set `FACSIMILE_EMBEDDER` (see [Environment variables](#environment-variables)).
 - If the model cites a bare `[Page N]` while the retrieved pages come from more than one document, `cited` lists every retrieved page numbered N, since the citation does not say which one. The model is asked to cite `[doc_id, Page N]` in that case.
+- [dispatch](https://github.com/richardhealy/dispatch) cannot route to facsimile yet: it expects `GET /healthz` and `POST /query`, and facsimile serves `/health` and `/ask` (see [docs/integration.md](docs/integration.md#5-routing-from-dispatch)).
+
+## Documentation
+
+- [docs/integration.md](docs/integration.md): running the service, calling it over HTTP or as a library, errors to handle, and testing an integration without a model.
+- [docs/api.md](docs/api.md): every endpoint, request and response ([OpenAPI spec](docs/openapi.json)).
+- [docs/architecture.md](docs/architecture.md): how the parts fit together and why.
 
 ## Quickstart
 
