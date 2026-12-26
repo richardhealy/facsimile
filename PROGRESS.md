@@ -14,7 +14,7 @@
 - [x] Inline doc comments across the public surface.
 - [x] API reference (OpenAPI spec + `docs/api.md`).
 - [x] Architecture dossier (`docs/architecture.md`).
-- [ ] Integration guide (`docs/integration.md`).
+- [x] Integration guide (`docs/integration.md`), 2026-12-26: HTTP and library use, settings, errors, testing without a model, and the missing dispatch adapter.
 - [ ] Usage and how-to guides; `docs/` index; final README pass.
 
 ## Maintenance
@@ -30,4 +30,5 @@
 
 - The API still defaults to `StubEmbedder` (random vectors) when `FACSIMILE_EMBEDDER` is not set, so a default server returns arbitrary pages from `/retrieve` and `/ask`. Startup now warns about it. Whether the default should become a real model (torch and a multi-GB download in the default install) is an open decision.
 - If the model ignores the prompt and cites a bare `[Page N]` while the retrieved pages come from more than one document, `cited` lists every retrieved page numbered N. Not checked against a live model in CI: the tests use a mocked client.
+- dispatch cannot route to facsimile yet. Its HTTP adapter expects `GET /healthz` and `POST /query` returning `answer`, `confidence`, `cost_usd`, `citations` and `abstained`; facsimile serves `/health` and `/ask`. An adapter needs a confidence figure facsimile does not have (MaxSim scores depend on query length, and the model reports none), so how to derive one is an open decision. See `docs/integration.md` section 5.
 - If renaming the staged page images into place fails partway (a permissions change on `DATA_DIR` between staging and the rename, say), the index holds the new version while some served images are still the old ones. Re-ingesting once the cause is fixed puts them back in step. A full disk no longer causes this: every image is written before the index changes.
