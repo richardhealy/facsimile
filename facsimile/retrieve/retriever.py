@@ -57,13 +57,17 @@ class Retriever:
         self._embedder = embedder
         self._collection_name = collection_name
 
-    def retrieve(self, query: str, top_k: int = 5) -> list[RetrievedPage]:
+    def retrieve(
+        self, query: str, top_k: int = 5, doc_id: str | None = None
+    ) -> list[RetrievedPage]:
         """Embed *query* and return the *top_k* most relevant pages.
 
         Args:
             query: Natural-language question or search string.
             top_k: Maximum number of pages to return, sorted by descending
                 MaxSim score.
+            doc_id: If given, search only this document's pages.  By default
+                every indexed document is searched.
 
         Returns:
             List of :class:`RetrievedPage` objects in score-descending order.
@@ -75,6 +79,7 @@ class Retriever:
             query_vectors,
             top_k=top_k,
             collection_name=self._collection_name,
+            doc_id=doc_id,
         )
         return [
             RetrievedPage(

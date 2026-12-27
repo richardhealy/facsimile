@@ -113,6 +113,7 @@ def run_benchmark(
     synthesizer_fn: Callable = synthesize,
     top_k: int = 3,
     rasterize_dpi: int = 150,
+    doc_id: str | None = None,
 ) -> list[BenchResult]:
     """Evaluate *questions* against both the visual and text pipelines.
 
@@ -122,6 +123,8 @@ def run_benchmark(
     Args:
         questions: Benchmark question set.
         pdf_path: Source PDF (must already be indexed in the Retriever's store).
+            The index may hold other documents too: the visual pipeline only
+            retrieves this document's pages.
         retriever: Configured :class:`~facsimile.retrieve.retriever.Retriever`
             whose index contains the pages of *pdf_path*.
         synthesizer_fn: Vision-synthesis callable; defaults to
@@ -129,14 +132,20 @@ def run_benchmark(
             in unit tests.
         top_k: Number of pages to retrieve per pipeline.
         rasterize_dpi: DPI for page rasterization used by the visual pipeline.
+        doc_id: The ID *pdf_path* was ingested under.  Defaults to the file
+            stem, which is what ``ingest_and_store`` and ``POST /ingest`` use.
 
     Returns:
         One :class:`BenchResult` per question.
+
+    Raises:
+        ValueError: If the index holds no pages for *doc_id*.
     """
     if not questions:
         return []
 
     pdf_path = Path(pdf_path)
+    doc_id = doc_id or pdf_path.stem
     results: list[BenchResult] = []
 
     with tempfile.TemporaryDirectory() as _tmpdir:
@@ -153,7 +162,16 @@ def run_benchmark(
 
         for q in questions:
             # ---- Visual pipeline ----
-            retrieved = retriever.retrieve(q.question, top_k=top_k)
+            # Only this document's pages: page numbers are matched against
+            # this PDF's images, so another document's page 1 must not stand
+            # in for this one's.
+            retrieved = retriever.retrieve(q.question, top_k=top_k, doc_id=doc_id)
+            if not retrieved and not results:
+                raise ValueError(
+                    f"No pages are indexed for doc_id {doc_id!r}. Ingest "
+                    f"{pdf_path.name} first, or pass doc_id= the ID it was "
+                    "ingested under."
+                )
             vis_inputs = [
                 (p.page_num, page_png[p.page_num])
                 for p in retrieved

@@ -180,3 +180,34 @@ class TestRetriever:
         retriever = Retriever(client, FixedQueryEmbedder())
         results = retriever.retrieve("any text", top_k=5)
         assert results[0].page_num == 1
+
+
+class TestRetrieverDocFilter:
+    def _two_docs(self):
+        client = get_memory_client()
+        ensure_collection(client)
+        embedder = StubEmbedder(n_patches=8, dim=COLPALI_DIM, seed=0)
+        records = [
+            PageRecord(
+                doc_id=doc,
+                page_num=n,
+                doc_path=f"/tmp/{doc}.pdf",
+                vectors=embedder.embed_images([None])[0],  # type: ignore[arg-type]
+            )
+            for doc, pages in (("a", 2), ("b", 3))
+            for n in range(1, pages + 1)
+        ]
+        upsert_pages(client, records)
+        return Retriever(client, embedder)
+
+    def test_without_doc_id_searches_every_document(self):
+        pages = self._two_docs().retrieve("q", top_k=10)
+        assert {p.doc_id for p in pages} == {"a", "b"}
+
+    def test_doc_id_limits_results_to_that_document(self):
+        pages = self._two_docs().retrieve("q", top_k=10, doc_id="b")
+        assert sorted(p.page_num for p in pages) == [1, 2, 3]
+        assert {p.doc_id for p in pages} == {"b"}
+
+    def test_unknown_doc_id_returns_nothing(self):
+        assert self._two_docs().retrieve("q", top_k=10, doc_id="missing") == []

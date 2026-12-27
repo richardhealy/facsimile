@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed: 2026-12-27 (benchmark over a shared index)
+- `run_benchmark` now retrieves only the benchmarked PDF's pages. Before, it searched the whole index and matched each retrieved page to the PDF's images by page number alone, so with a second document indexed, that document's page 1 was shown to the vision model as a second copy of the benchmarked PDF's page 1, and its pages beyond the PDF's length were dropped. Visual accuracy then measured the wrong pages without any warning.
+- New `doc_id=` argument on `run_benchmark` (defaults to the file stem, as `ingest_and_store` and `POST /ingest` use), and `run_benchmark` raises `ValueError` naming the `doc_id` when the index holds no pages for it, instead of scoring every question as a visual miss.
+- `Retriever.retrieve()` and `query_pages()` take an optional `doc_id` that limits the search to one document with a Qdrant payload filter. The API still searches every document.
+- The README benchmark example now ingests the PDF before benchmarking it; it would raise the new error otherwise.
+- 6 new tests (5 fail on the old code); 221 total.
+
 ### Added: 2026-12-26 (integration guide)
 - New `docs/integration.md`: installing, running the service and what each setting does when left out, keeping the Qdrant index and `DATA_DIR` page images together, calling the API over HTTP (document identity, scores, `/ask`, the errors to handle), using the modules as a library, bringing your own embedder, and testing an integration without a model or API key. Every example was run and its output copied from the run.
 - The guide records that dispatch cannot reach facsimile yet: dispatch's HTTP adapter calls `GET /healthz` and `POST /query` and needs a `confidence`, and facsimile serves `/health` and `/ask`. The README lists this under Known limits and links the docs.
