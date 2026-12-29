@@ -228,7 +228,7 @@ for name in ("annual_report.pdf", "pitch_deck.pdf"):
         img.save(out / f"page_{i:04d}.png")
 
 retriever = Retriever(client, embedder)
-pages = retriever.retrieve("What was revenue?", top_k=2)
+pages = retriever.retrieve("What was revenue?", top_k=2)  # add doc_id="..." to search one document
 for p in pages:
     print("retrieved", p.doc_id, p.page_num, round(p.score, 3))
 

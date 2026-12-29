@@ -482,6 +482,84 @@ class TestSummarizeResults:
 
 
 # ---------------------------------------------------------------------------
+# run_benchmark against a shared index
+# ---------------------------------------------------------------------------
+
+
+def _shared_index(tmp_path: Path):
+    """Index a 1-page ``report.pdf`` and a 3-page ``other.pdf`` in one store.
+
+    Returns ``(report_path, retriever)``.  The stub embedder's vectors are
+    random, so a query can rank any of the four pages first.
+    """
+    from facsimile.index.store import ensure_collection, get_memory_client
+    from facsimile.ingest.embed import StubEmbedder
+    from facsimile.ingest.pipeline import ingest_and_store
+    from facsimile.retrieve.retriever import Retriever
+
+    report = tmp_path / "report.pdf"
+    report.write_bytes(_make_blank_pdf(1))
+    other = tmp_path / "other.pdf"
+    other.write_bytes(_make_blank_pdf(3))
+
+    client = get_memory_client()
+    ensure_collection(client)
+    embedder = StubEmbedder()
+    ingest_and_store(report, embedder, client, dpi=20)
+    ingest_and_store(other, embedder, client, dpi=20)
+    return report, Retriever(client, embedder)
+
+
+class TestRunBenchmarkSharedIndex:
+    def test_only_the_benchmarked_documents_pages_are_shown(self, tmp_path):
+        # With top_k=4 the index returns all four pages.  Before the fix,
+        # other.pdf's page 1 was shown to the synthesizer as report.pdf's
+        # page 1 (a duplicate), and its pages 2 and 3 were dropped silently.
+        report, retriever = _shared_index(tmp_path)
+        seen = []
+
+        def synth(question, page_images, **kwargs):
+            from facsimile.answer.synthesizer import Answer
+
+            seen.append([pn for pn, _ in page_images])
+            return Answer(text="x", cited_pages=[], model="stub")
+
+        q = BenchQuestion("Q?", "x", correct_page=1)
+        run_benchmark([q], report, retriever, synthesizer_fn=synth, top_k=4, rasterize_dpi=20)
+        assert seen == [[1]]
+
+    def test_doc_id_selects_the_ingested_name(self, tmp_path):
+        report, retriever = _shared_index(tmp_path)
+        copy = tmp_path / "renamed.pdf"
+        copy.write_bytes(report.read_bytes())
+        seen = []
+
+        def synth(question, page_images, **kwargs):
+            from facsimile.answer.synthesizer import Answer
+
+            seen.append([pn for pn, _ in page_images])
+            return Answer(text="x", cited_pages=[], model="stub")
+
+        q = BenchQuestion("Q?", "x", correct_page=1)
+        run_benchmark(
+            [q], copy, retriever, synthesizer_fn=synth, top_k=4, rasterize_dpi=20,
+            doc_id="report",
+        )
+        assert seen == [[1]]
+
+    def test_unindexed_document_raises(self, tmp_path):
+        report, retriever = _shared_index(tmp_path)
+        copy = tmp_path / "renamed.pdf"
+        copy.write_bytes(report.read_bytes())
+        q = BenchQuestion("Q?", "x", correct_page=1)
+        with pytest.raises(ValueError, match="renamed"):
+            run_benchmark(
+                [q], copy, retriever, synthesizer_fn=_fake_synthesizer("x", []),
+                rasterize_dpi=20,
+            )
+
+
+# ---------------------------------------------------------------------------
 # Public imports from facsimile.bench
 # ---------------------------------------------------------------------------
 

@@ -99,7 +99,9 @@ flowchart LR
 ```
 
 1. `Retriever.retrieve(query)` calls `Embedder.embed_queries([query])` to get a
-   query-side patch matrix.
+   query-side patch matrix. With `doc_id=` the search is limited to that
+   document's pages by a payload filter (the benchmark uses this; the API
+   searches every document).
 2. Qdrant's `MAX_SIM` comparator scores each indexed page via the MaxSim
    operator: for each query patch, find the maximum cosine similarity over all
    page patches, then sum across query patches. This is ColPali's late-interaction

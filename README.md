@@ -118,10 +118,13 @@ from facsimile.bench import BenchQuestion, run_benchmark, summarize_results
 from facsimile.retrieve.retriever import Retriever
 from facsimile.ingest.embed import StubEmbedder  # replace with ColPaliEmbedder for real inference
 from facsimile.index.store import get_memory_client, ensure_collection
+from facsimile.ingest.pipeline import ingest_and_store
 
 client = get_memory_client()
 ensure_collection(client)
-retriever = Retriever(client, StubEmbedder())
+embedder = StubEmbedder()
+ingest_and_store("annual_report.pdf", embedder, client)  # doc_id "annual_report"
+retriever = Retriever(client, embedder)
 
 questions = [
     BenchQuestion("What was total revenue?", "revenue", correct_page=4, question_type="table"),
@@ -131,6 +134,8 @@ summary = summarize_results(results)
 print(f"Visual answer accuracy: {summary.visual_answer_accuracy:.0%}")
 print(f"Text answer accuracy:   {summary.text_answer_accuracy:.0%}")
 ```
+
+The index can hold other documents as well: the visual pipeline only retrieves pages of the PDF being benchmarked, found by its `doc_id`. That defaults to the file stem, as `ingest_and_store` and `POST /ingest` use; pass `doc_id=` if you ingested it under another name. If the index holds no pages for that `doc_id`, `run_benchmark` raises `ValueError`. `Retriever.retrieve(query, top_k, doc_id=...)` limits any search to one document in the same way.
 
 A ready-to-use question template is at [`bench/sample_questions.json`](bench/sample_questions.json).
 

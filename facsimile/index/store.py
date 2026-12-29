@@ -147,11 +147,21 @@ def query_pages(
     query_vectors: list[list[float]],
     top_k: int = 5,
     collection_name: str = COLLECTION_NAME,
+    doc_id: str | None = None,
 ) -> list[ScoredPoint]:
-    """Return the top-k pages scored by MaxSim against *query_vectors*."""
+    """Return the top-k pages scored by MaxSim against *query_vectors*.
+
+    With *doc_id*, only that document's pages are scored.
+    """
+    query_filter = None
+    if doc_id is not None:
+        query_filter = Filter(
+            must=[FieldCondition(key="doc_id", match=MatchValue(value=doc_id))]
+        )
     return client.query_points(
         collection_name=collection_name,
         query=query_vectors,
+        query_filter=query_filter,
         limit=top_k,
     ).points
 
