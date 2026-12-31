@@ -33,6 +33,8 @@ facsimile/
     questions.py   # BenchQuestion dataclass + JSON loader
     text_pipeline.py  # keyword-overlap baseline (pypdfium2 text extraction)
     runner.py      # run_benchmark(), summarize_results() → BenchSummary
+    cost.py        # measure_cost(): per-page storage and embed time, visual vs text
+    measure.py     # command line for the cost report
   api/
     main.py        # FastAPI app: /ingest /retrieve /ask /pages /viewer
   viewer/
@@ -130,8 +132,14 @@ central invariant. It means:
 - The rasterized PNG is the canonical representation; text extraction is only used
   in the text-pipeline benchmark baseline, not in the main retrieval path.
 
-Trade-off: per-page storage and embedding are heavier than text. A 150-DPI PNG
-for a standard letter page is roughly 300–600 KB before any ML inference. Real
+Trade-off: per-page storage and embedding are heavier than text.
+`bench/cost.py` measures it (`python -m facsimile.bench.measure report.pdf`):
+on the 11-page A4 assay dossier at 150 DPI the PNGs ran from 99 KB to 426 KB a
+page, 274 KB on average, against 1.8 KB of text layer a page, so with the
+stub's 16 vectors a page the visual pipeline stored 158 times what the text
+baseline does. Each patch vector adds 512 bytes (128 float32 components), and
+ColPali emits over a thousand a page where the stub emits 16, so the real
+vector cost is larger than that run shows; it has not been measured here. Real
 ColPali/ColQwen inference requires a GPU for practical throughput.
 
 ### Late-interaction scoring (MaxSim)
@@ -241,7 +249,7 @@ inference.
 | M1 — Visual embedding | Late-interaction page embeddings indexed | `ingest/embed.py`, `ingest/pipeline.py` |
 | M2 — Retrieval | Late-interaction scoring, top-page selection | `retrieve/retriever.py`, `index/store.py:query_pages` |
 | M3 — Vision synthesis | Vision-LLM answers over pages + citations | `answer/synthesizer.py` |
-| M4 — Benchmark | Table/chart set, visual vs text numbers | `bench/questions.py`, `bench/text_pipeline.py`, `bench/runner.py` |
+| M4 — Benchmark | Table/chart set, visual vs text numbers | `bench/questions.py`, `bench/text_pipeline.py`, `bench/runner.py`, `bench/cost.py` |
 | M5 — Ship | Viewer with page highlight, FastAPI, README | `api/main.py`, `viewer/app.py` |
 
 ---

@@ -16,6 +16,7 @@
 - [x] Architecture dossier (`docs/architecture.md`).
 - [x] Integration guide (`docs/integration.md`), 2026-12-26: HTTP and library use, settings, errors, testing without a model, and the missing dispatch adapter.
 - [ ] Usage and how-to guides; `docs/` index; final README pass.
+- [x] Cost per page (README section and `docs/architecture.md`), 2026-12-31.
 
 ## Maintenance
 
@@ -28,9 +29,12 @@
 
 - [x] 2026-12-27: `run_benchmark` retrieves only the benchmarked PDF's pages (new `doc_id=`, defaulting to the file stem), and raises `ValueError` when the index holds none. Before this, with a second document in the index, its page 1 was shown to the vision model as a duplicate of the benchmarked PDF's page 1 and its later pages were dropped. `Retriever.retrieve()` and `query_pages()` gained an optional `doc_id` filter. 6 new tests (5 fail on the old code), 221 total.
 
+- [x] 2026-12-31: per-page cost is measured, as the spec asks ("Cost and storage per page tracked and compared to a text pipeline"). New `measure_cost()` in `facsimile/bench/cost.py` reports each page's PNG size, patch-vector count and float32 bytes, and text-layer bytes, with totals, the visual-to-text ratio and embedding time; `python -m facsimile.bench.measure PDF` prints it. On the 11-page assay dossier with the stub: 282.3 KB a page visual, 1.8 KB text, 158 times. 20 new tests, 241 total.
+
 ## Known issues
 
 - The API still defaults to `StubEmbedder` (random vectors) when `FACSIMILE_EMBEDDER` is not set, so a default server returns arbitrary pages from `/retrieve` and `/ask`. Startup now warns about it. Whether the default should become a real model (torch and a multi-GB download in the default install) is an open decision.
 - If the model ignores the prompt and cites a bare `[Page N]` while the retrieved pages come from more than one document, `cited` lists every retrieved page numbered N. Not checked against a live model in CI: the tests use a mocked client.
 - dispatch cannot route to facsimile yet. Its HTTP adapter expects `GET /healthz` and `POST /query` returning `answer`, `confidence`, `cost_usd`, `citations` and `abstained`; facsimile serves `/health` and `/ask`. An adapter needs a confidence figure facsimile does not have (MaxSim scores depend on query length, and the model reports none), so how to derive one is an open decision. See `docs/integration.md` section 5.
 - If renaming the staged page images into place fails partway (a permissions change on `DATA_DIR` between staging and the rename, say), the index holds the new version while some served images are still the old ones. Re-ingesting once the cause is fixed puts them back in step. A full disk no longer causes this: every image is written before the index changes.
+- Cost per page has only been measured with the stub embedder, which emits 16 vectors a page. The ColPali and ColQwen2 vector bytes and embedding time are not measured: that needs the `embed` extra (torch and a multi-GB model) and ideally a GPU.
