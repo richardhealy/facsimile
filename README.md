@@ -18,6 +18,7 @@ Known limits (details in [PROGRESS.md](PROGRESS.md)):
 
 - The API defaults to the stub embedder, so retrieval over HTTP is random until you set `FACSIMILE_EMBEDDER` (see [Environment variables](#environment-variables)).
 - If the model cites a bare `[Page N]` while the retrieved pages come from more than one document, `cited` lists every retrieved page numbered N, since the citation does not say which one. The model is asked to cite `[doc_id, Page N]` in that case.
+- Cost per page is measured with the stub embedder only; the ColPali and ColQwen2 vector cost and embedding time have not been run here (see [Cost per page](#cost-per-page)).
 - [dispatch](https://github.com/richardhealy/dispatch) cannot route to facsimile yet: it expects `GET /healthz` and `POST /query`, and facsimile serves `/health` and `/ask` (see [docs/integration.md](docs/integration.md#5-routing-from-dispatch)).
 
 ## Documentation
@@ -139,6 +140,25 @@ The index can hold other documents as well: the visual pipeline only retrieves p
 
 A ready-to-use question template is at [`bench/sample_questions.json`](bench/sample_questions.json).
 
+## Cost per page
+
+Keeping the page image as the unit costs storage. `python -m facsimile.bench.measure` reports, for one PDF, what each page costs the visual pipeline (the PNG that `POST /ingest` writes, plus the patch vectors in its Qdrant point as float32) and what the text baseline keeps (the page's UTF-8 text layer), and times the embedder. It stores nothing.
+
+```bash
+python -m facsimile.bench.measure annual_report.pdf                      # stub embedder
+python -m facsimile.bench.measure annual_report.pdf --embedder colpali   # needs the embed extra
+```
+
+On the 11-page A4 assay dossier PDF with the stub embedder (31 December 2026):
+
+```
+Visual pipeline: 3,104.9 KB (3,016.9 KB images + 88.0 KB vectors), 282.3 KB per page
+Text pipeline:   19.6 KB, 1.8 KB per page
+Ratio: the visual pipeline stores 158x the text pipeline
+```
+
+Page images ran from 99 KB (the title page) to 426 KB at 150 DPI. The stub emits 16 vectors a page, so its vector figure is a floor: ColPali v1.2 reads a 448 x 448 image in 14-pixel patches, which is over 1,000 vectors (about 0.5 MB as float32) a page. That model figure has not been measured in this repo; run the command with `--embedder colpali` to get it. Qdrant's HNSW index and the payload are not counted. From Python, `facsimile.bench.measure_cost(pdf, embedder)` returns the same numbers as a `CostReport`.
+
 ## Requirements
 
 - Python ≥ 3.11
@@ -181,7 +201,7 @@ facsimile/
   index/     # Qdrant multivector store (store.py)
   retrieve/  # late-interaction MaxSim scoring (retriever.py, scorer.py)
   answer/    # vision-LLM synthesis + citations (synthesizer.py)
-  bench/     # table/chart benchmark vs text pipeline
+  bench/     # table/chart benchmark vs text pipeline; per-page cost report (cost.py, measure.py)
   api/       # FastAPI application (main.py)
   viewer/    # page-highlight viewer HTML template (app.py)
 ```

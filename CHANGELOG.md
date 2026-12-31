@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added: 2026-12-31 (cost per page)
+- New `facsimile/bench/cost.py`: `measure_cost(pdf, embedder, dpi=150)` returns a `CostReport` with, for each page, the size of the PNG that `POST /ingest` writes, the number of patch vectors and their float32 bytes, and the UTF-8 bytes of the text layer the text baseline keeps, plus totals, the visual-to-text ratio and the time the embedder took. It stores nothing. `format_report()` renders it as a table. All four are exported from `facsimile.bench`.
+- New command line: `python -m facsimile.bench.measure PDF [--embedder stub|colpali|colqwen] [--model] [--device] [--dpi]`. With the stub it warns that its 16 vectors a page understate the real cost.
+- The spec's design rule says cost per page "is tracked and stated", and nothing measured it. The README gains a Cost per page section with a real run (11-page assay dossier, stub: 282.3 KB a page visual, 1.8 KB text, 158 times), and `docs/architecture.md` replaces its unmeasured "300 to 600 KB" PNG estimate with the measured 99 to 426 KB.
+- Not measured: ColPali and ColQwen2 vector cost and embedding time (README known limit).
+- 20 new tests; 241 total.
+
 ### Fixed: 2026-12-27 (benchmark over a shared index)
 - `run_benchmark` now retrieves only the benchmarked PDF's pages. Before, it searched the whole index and matched each retrieved page to the PDF's images by page number alone, so with a second document indexed, that document's page 1 was shown to the vision model as a second copy of the benchmarked PDF's page 1, and its pages beyond the PDF's length were dropped. Visual accuracy then measured the wrong pages without any warning.
 - New `doc_id=` argument on `run_benchmark` (defaults to the file stem, as `ingest_and_store` and `POST /ingest` use), and `run_benchmark` raises `ValueError` naming the `doc_id` when the index holds no pages for it, instead of scoring every question as a visual miss.
