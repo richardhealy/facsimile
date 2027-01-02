@@ -23,6 +23,9 @@ Known limits (details in [PROGRESS.md](PROGRESS.md)):
 
 ## Documentation
 
+The [docs index](docs/README.md) says which guide to read for what.
+
+- [docs/howto.md](docs/howto.md): recipes for benchmarking your own PDF, searching one document, removing a document, switching to a real embedder and checking storage cost.
 - [docs/integration.md](docs/integration.md): running the service, calling it over HTTP or as a library, errors to handle, and testing an integration without a model.
 - [docs/api.md](docs/api.md): every endpoint, request and response ([OpenAPI spec](docs/openapi.json)).
 - [docs/architecture.md](docs/architecture.md): how the parts fit together and why.
