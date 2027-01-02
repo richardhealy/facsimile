@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added: 2027-01-02 (how-to guide and docs index)
+- New `docs/howto.md` with five recipes: benchmark your own PDF against the text baseline (question file, `load_questions`, `run_benchmark`, reading the numbers), search one document with `doc_id=`, remove a document (`delete_other_pages(client, doc_id, [])` plus its `DATA_DIR` folder, points first), switch from the stub to ColPali or ColQwen2, and check storage cost with `python -m facsimile.bench.measure`. The benchmark, search, removal and cost outputs come from runs against the 12-page assay dossier PDF with the stub embedder; the benchmark run had no API key, so it used a stand-in synthesizer and the guide says only the text figures mean anything.
+- The guide records that the text pipeline's "answer" is the full text of its top three pages, so short, common expected answers favour it over the visual pipeline, and that the visual page hit counts cited pages, not retrieved ones.
+- New `docs/README.md` index saying which guide to read for what; the README links it and the how-to guide.
+- New `tests/test_docs.py`: relative links in the README and every `docs/*.md` point at files that exist, the index lists every guide, and the how-to's question file loads with `load_questions`. 8 new tests; 249 total.
+
 ### Added: 2026-12-31 (cost per page)
 - New `facsimile/bench/cost.py`: `measure_cost(pdf, embedder, dpi=150)` returns a `CostReport` with, for each page, the size of the PNG that `POST /ingest` writes, the number of patch vectors and their float32 bytes, and the UTF-8 bytes of the text layer the text baseline keeps, plus totals, the visual-to-text ratio and the time the embedder took. It stores nothing. `format_report()` renders it as a table. All four are exported from `facsimile.bench`.
 - New command line: `python -m facsimile.bench.measure PDF [--embedder stub|colpali|colqwen] [--model] [--device] [--dpi]`. With the stub it warns that its 16 vectors a page understate the real cost.

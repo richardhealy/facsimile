@@ -15,7 +15,9 @@
 - [x] API reference (OpenAPI spec + `docs/api.md`).
 - [x] Architecture dossier (`docs/architecture.md`).
 - [x] Integration guide (`docs/integration.md`), 2026-12-26: HTTP and library use, settings, errors, testing without a model, and the missing dispatch adapter.
-- [ ] Usage and how-to guides; `docs/` index; final README pass.
+- [x] How-to guide (`docs/howto.md`) and `docs/` index (`docs/README.md`), 2027-01-02: benchmarking your own PDF, searching one document, removing a document, switching to a real embedder, checking storage cost. Recipes run against the 12-page assay dossier PDF with the stub embedder.
+- [ ] Final README pass.
+- [ ] Project dossier PDF (`docs/dossier/`).
 - [x] Cost per page (README section and `docs/architecture.md`), 2026-12-31.
 
 ## Maintenance
